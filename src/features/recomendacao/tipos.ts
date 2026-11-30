@@ -1,5 +1,7 @@
+import type { FiltroConteudo } from "@/features/filtro-conteudo/opcoes";
 import type { Duracao, Frequencia } from "@/features/preferencias/opcoes";
 import type { Reacao } from "@/features/reacoes/opcoes";
+import type { TipoMidia } from "@/lib/midia";
 import type { FilmeResumo } from "@/lib/tmdb/tipos";
 
 export type ReacaoMotor = {
@@ -29,12 +31,19 @@ export type EntradaMotor = {
   reacoes?: ReacaoMotor[];
   /** IDs do TMDB que nunca devem aparecer. */
   excluir?: number[];
+  /** Filtro por idade: com ele, nada +18 (SPEC/2026-11-23-filtro-idade.md). Padrão: sem filtro. */
+  filtro?: FiltroConteudo;
 };
 
-export type Recomendacao = FilmeResumo & { motivo: string; pontuacao: number };
+export type Recomendacao = FilmeResumo & {
+  motivo: string;
+  pontuacao: number;
+  /** Série leva o cartão para `/serie/{id}`; sem tipo, é filme (o motor só lida com filmes). */
+  tipo?: TipoMidia;
+};
 
 export type Secao = {
-  /** "streamings", "para-voce", "parecidos-{tmdbId}" ou "genero-{id}". */
+  /** "streamings", "para-voce", "parecidos-{tmdbId}", "genero-{id}" ou "series". */
   id: string;
   titulo: string;
   filmes: Recomendacao[];

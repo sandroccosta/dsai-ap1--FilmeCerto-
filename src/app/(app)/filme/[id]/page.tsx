@@ -1,88 +1,78 @@
-import { ArrowLeft } from "lucide-react";
 import type { Metadata } from "next";
-import Link from "next/link";
 import { notFound } from "next/navigation";
-import { cache } from "react";
 
 import { Carrossel } from "@/features/dashboard/components/carrossel";
 import { CartaoFilme } from "@/features/dashboard/components/cartao-filme";
 import { CabecalhoFilme } from "@/features/filme/components/cabecalho-filme";
 import { Elenco } from "@/features/filme/components/elenco";
 import { OndeAssistir } from "@/features/filme/components/onde-assistir";
+import { AcoesTitulo, Secao, Sinopse, Voltar } from "@/features/filme/components/pagina-titulo";
 import { Trailer } from "@/features/filme/components/trailer";
-import { BotoesLista } from "@/features/listas/components/botoes-lista";
+import { tituloComAno } from "@/features/filme/formatar";
+import { buscaPorId } from "@/features/filme/ler-id";
+import { classificarMidia } from "@/features/filtro-conteudo/classificar";
+import { AvisoClassificacao } from "@/features/filtro-conteudo/components/aviso-classificacao";
+import {
+  TITULO_BLOQUEADO,
+  TituloBloqueado,
+} from "@/features/filtro-conteudo/components/titulo-bloqueado";
+import { obterFiltro } from "@/features/filtro-conteudo/consultas";
+import { soRecomendaveis } from "@/features/filtro-conteudo/aplicar";
+import { bloqueado, tratamento } from "@/features/filtro-conteudo/regras";
 import { obterStatusLista } from "@/features/listas/consultas";
-import { BotoesReacao } from "@/features/reacoes/components/botoes-reacao";
 import { obterReacao } from "@/features/reacoes/consultas";
 import { obterFilme } from "@/lib/tmdb/filmes";
 
-/** Só inteiros positivos de até 10 dígitos são IDs válidos do TMDB. */
-function lerId(valor: string): number | null {
-  if (!/^\d{1,10}$/.test(valor)) return null;
-  const id = Number(valor);
-  return id > 0 ? id : null;
-}
-
-/** Uma busca por renderização, compartilhada entre a página e o título da aba. */
-const buscarFilme = cache(async (valor: string) => {
-  const id = lerId(valor);
-  return id ? obterFilme(id) : null;
-});
+const buscarFilme = buscaPorId(obterFilme);
 
 export async function generateMetadata({ params }: PageProps<"/filme/[id]">): Promise<Metadata> {
-  const filme = await buscarFilme((await params).id);
+  const [filme, filtro] = await Promise.all([buscarFilme((await params).id), obterFiltro()]);
   if (!filme) return { title: "Filme não encontrado" };
-  return { title: filme.ano ? `${filme.titulo} (${filme.ano})` : filme.titulo };
-}
-
-function Secao({ titulo, children }: { titulo: string; children: React.ReactNode }) {
-  return (
-    <section className="flex flex-col gap-4">
-      <h2 className="text-2xl tracking-tight">{titulo}</h2>
-      {children}
-    </section>
-  );
+  // O título da aba também não diz qual é o filme bloqueado.
+  if (bloqueado(filme.classificacao, filtro)) return { title: TITULO_BLOQUEADO };
+  return { title: tituloComAno(filme) };
 }
 
 export default async function FilmePage({ params }: PageProps<"/filme/[id]">) {
-  const filme = await buscarFilme((await params).id);
+  const [filme, filtro] = await Promise.all([buscarFilme((await params).id), obterFiltro()]);
   if (!filme) notFound();
-  const [reacao, statusLista] = await Promise.all([
+  const comoMostrar = tratamento(filme.classificacao, filtro);
+  // +18 com filtro: nada do filme sai daqui, nem pelo link direto.
+  if (comoMostrar === "bloqueado") return <TituloBloqueado />;
+
+  const [reacao, statusLista, parecidos] = await Promise.all([
     obterReacao(filme.id),
     obterStatusLista(filme.id),
+    soRecomendaveis(
+      filme.parecidos,
+      filtro,
+      ({ id }) => ({ tipo: "filme", tmdbId: id }),
+      classificarMidia,
+    ),
   ]);
 
   return (
     <div className="mx-auto flex w-full max-w-6xl flex-1 flex-col gap-10 px-4 py-8">
-      <Link
-        href="/dashboard"
-        className="text-muted-foreground hover:text-foreground inline-flex w-fit items-center gap-1 text-sm"
-      >
-        <ArrowLeft className="size-4" aria-hidden="true" /> Voltar
-      </Link>
+      <Voltar />
+
+      {comoMostrar === "aviso" && <AvisoClassificacao classificacao={filme.classificacao} />}
 
       <CabecalhoFilme
         filme={filme}
         acoes={
-          <>
-            <BotoesReacao key={`r-${reacao}`} tmdbId={filme.id} atual={reacao} />
-            <BotoesLista key={`l-${statusLista}`} tmdbId={filme.id} atual={statusLista} />
-          </>
+          <AcoesTitulo
+            midia={{ tipo: "filme", tmdbId: filme.id }}
+            reacao={reacao}
+            statusLista={statusLista}
+          />
         }
       />
 
-      <Secao titulo="Sinopse">
-        <p className="max-w-3xl leading-relaxed">
-          {filme.sinopse || "Sinopse não disponível em português."}
-        </p>
-        {filme.direcao.length > 0 && (
-          <p className="text-muted-foreground text-sm">Direção: {filme.direcao.join(", ")}</p>
-        )}
-      </Secao>
+      <Sinopse texto={filme.sinopse} rotulo="Direção" nomes={filme.direcao} />
 
       {filme.trailerYoutube && (
         <Secao titulo="Trailer">
-          <Trailer chave={filme.trailerYoutube} titulo={filme.titulo} />
+          <Trailer chave={filme.trailerYoutube} titulo={filme.titulo} origem="filme" />
         </Secao>
       )}
 
@@ -96,13 +86,13 @@ export default async function FilmePage({ params }: PageProps<"/filme/[id]">) {
         </Secao>
       )}
 
-      {filme.parecidos.length > 0 && (
+      {parecidos.length > 0 && (
         <section aria-labelledby="titulo-parecidos" className="flex flex-col gap-4">
           <h2 id="titulo-parecidos" className="text-2xl tracking-tight">
             Filmes parecidos
           </h2>
           <Carrossel rotulo="Filmes parecidos">
-            {filme.parecidos.map((parecido) => (
+            {parecidos.map((parecido) => (
               <li key={parecido.id} className="shrink-0 snap-start">
                 <CartaoFilme filme={parecido} />
               </li>

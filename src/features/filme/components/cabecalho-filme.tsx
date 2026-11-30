@@ -1,18 +1,38 @@
 import Image from "next/image";
 import type { ReactNode } from "react";
 
-import { formatarDuracao, formatarVotos } from "@/features/filme/formatar";
+import { formatarDuracao, formatarNota } from "@/features/filme/formatar";
+import { SeloClassificacao } from "@/features/filtro-conteudo/components/selo-classificacao";
 import { urlImagem } from "@/lib/tmdb/imagens";
-import type { FilmeDetalhes } from "@/lib/tmdb/tipos";
+import type { ClassificacaoBR, FilmeDetalhes } from "@/lib/tmdb/tipos";
 
-export function CabecalhoFilme({ filme, acoes }: { filme: FilmeDetalhes; acoes?: ReactNode }) {
+/** O que o cabeçalho mostra de um filme ou de uma série. */
+export type DadosCabecalho = Pick<
+  FilmeDetalhes,
+  "titulo" | "tituloOriginal" | "posterPath" | "backdropPath" | "generos" | "slogan"
+>;
+
+/**
+ * Cabeçalho da página de um título: fundo, pôster, título, linha de dados (itens `null` são
+ * omitidos) com o selo da classificação no fim, um aviso abaixo dela (o próximo episódio da
+ * série), gêneros, slogan e ações.
+ */
+export function Cabecalho({
+  titulo: filme,
+  dados: itens,
+  classificacao = null,
+  aviso,
+  acoes,
+}: {
+  titulo: DadosCabecalho;
+  dados: (string | null)[];
+  classificacao?: ClassificacaoBR | null;
+  aviso?: string | null;
+  acoes?: ReactNode;
+}) {
   const fundo = urlImagem(filme.backdropPath, "w1280");
   const poster = urlImagem(filme.posterPath, "w500");
-  const dados = [
-    filme.ano ? String(filme.ano) : null,
-    formatarDuracao(filme.duracaoMin),
-    `★ ${filme.nota.toFixed(1)} (${formatarVotos(filme.votos)} votos)`,
-  ].filter((item): item is string => item !== null);
+  const dados = itens.filter((item): item is string => item !== null);
 
   return (
     <div className="border-border/60 bg-card relative isolate overflow-hidden rounded-2xl border">
@@ -48,7 +68,14 @@ export function CabecalhoFilme({ filme, acoes }: { filme: FilmeDetalhes; acoes?:
                 <span>{item}</span>
               </li>
             ))}
+            {classificacao && (
+              <li className="flex items-center gap-3">
+                {dados.length > 0 && <span aria-hidden="true">·</span>}
+                <SeloClassificacao classificacao={classificacao} />
+              </li>
+            )}
           </ul>
+          {aviso && <p className="text-sm font-medium">{aviso}</p>}
           {filme.generos.length > 0 && (
             <ul aria-label="Gêneros" className="flex flex-wrap gap-2">
               {filme.generos.map((genero) => (
@@ -69,5 +96,21 @@ export function CabecalhoFilme({ filme, acoes }: { filme: FilmeDetalhes; acoes?:
         </div>
       </div>
     </div>
+  );
+}
+
+/** Linha de dados do filme: ano · duração · nota · selo da classificação. */
+export function CabecalhoFilme({ filme, acoes }: { filme: FilmeDetalhes; acoes?: ReactNode }) {
+  return (
+    <Cabecalho
+      titulo={filme}
+      dados={[
+        filme.ano ? String(filme.ano) : null,
+        formatarDuracao(filme.duracaoMin),
+        formatarNota(filme.nota, filme.votos),
+      ]}
+      classificacao={filme.classificacao}
+      acoes={acoes}
+    />
   );
 }
